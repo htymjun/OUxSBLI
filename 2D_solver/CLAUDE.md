@@ -150,7 +150,7 @@ Rules for code that runs on the device (they keep FP64 bit-identical and FP32 fr
 * DF kernels split no real(8) value at run time. A real(8) operand of a fltflt operation is split
   by FmaX on the FP64 pipe (`init_from_r8`: two conversions and a DADD per use; FP64 runs at 1/64
   rate on consumer GPUs). The device metrics (`xix`, `etay`, `dtdx`, `dtdy`, the `Jacobian` of
-  `calc_EF`) are therefore `${MT}$` = `type(fltw)` under DF:
+  `calc_EF`, `dt / Jacobian` of `calc_source`) are therefore `${MT}$` = `type(fltw)` under DF:
   real(8) values split once on the host (`split_metrics`, `upload_w1/2`). The operators of `fltw`
   in `mod_prec` repeat FmaX's real(8) overloads with the pre-split value (same operand order),
   so DF results are bit-identical to splitting on the device. Kernel scalar coefficients
@@ -169,6 +169,56 @@ Rules for code that runs on the device (they keep FP64 bit-identical and FP32 fr
 Accuracy against FP64 (40 steps, `prec2d` runs; `ouxsbli/tests/test_prec_2d.py`): see
 `docs/precision_modes.md`. HR-SLAU2 configurations differ at 1e-9..1e-3 under DF and FP32 for the
 same reason as in 3D (the 0/1 wiggle switch); compare them with `SLAU_VARIANT = 'SLAU'`.
+
+## Constant viscosity, cell sources, raw state files
+
+Three `config.fypp` switches for periodic runs (all off by default; the generated code of every
+existing case is unchanged with them off):
+
+* `VISCOSITY = 'Const'`: `calc_quantities_T_2D` sets `mu = mu0` instead of Sutherland's law. The
+  case's `mod_globals.f90` defines `real(8), parameter :: mu0`.
+* `SOURCE = True` (needs `VISC = 'NS'`, `BC_X = BC_Y = False`): `src/calc_source.f90.fypp`.
+  S_m = rho (f - fric u), S_E = u.S_m - q_cool with q_cool = cool (<rho e> - p0 / (gamma - 1)).
+  `calc_source_term` runs after every `calc_EF` (it uses the primitives of that stage) and stores
+  `Sr = dt / J * S` in the layout of `Rs`; `calc_R` subtracts it with the stage weight of the fluxes
+  (`coef` / 1 / `coef3`). q_cool is uniform and is evaluated once per step, at the first stage, from
+  the interior mean pressure (block partial sums on the device, final sum on the host in real(8)).
+  The case provides `set_force(nx, ny, x, y, fx, fy)` in module `set` (body force per unit mass,
+  real(8), all cells) and `fric`, `cool`, `p0` in `mod_globals.f90`.
+* `OUTPUT_RAW = True`: at step 0 and every output, the even rank writes `data/Q#####.dat` (float64
+  `Q(N1,N2,4)` of the interior cells, conservative, x fastest, no ghost layers) and
+  `data/Q#####.dat.txt` (`t=... step=... N=N1`); no VTK is written. `read_raw` in
+  `src/io_raw.f90.fypp` reads such a file into `Q(nx,ny,4)` and fills the ghost layers periodically,
+  so a case's `set_init` can restart from it with another `ORDER`.
+
+Checked (64^2, 40 steps): friction decay and cooling relaxation of uniform states match the exact
+RK solution to 6e-15 in FP64 and DF; a forced NS run agrees between DF and FP64 to 3e-14 (rho) and
+2e-14 relative (rho E); the FP32 SASS has no FP64 instruction.
+
+## Thermal fluctuations (`FLUCT`)
+
+`FLUCT = True` (needs `VISC = 'NS'`, `VISCOSITY = 'Const'`, `VISC_ORDER = 2`, `RK = 3`, periodic x and y)
+adds the Landau-Lifshitz stochastic stress and heat flux on the faces (`src/calc_fluct.f90.fypp`,
+after `calc_EF`, before the source term) and, with `SOURCE = True`, the friction noise in
+`calc_source_term`. The case defines `kB` (real(8), Boltzmann constant in code units) and `seed`
+in `mod_globals.f90`. The noise covariance is that of the linearised 2nd-order viscous operator
+(discrete fluctuation-dissipation); see the header of `calc_fluct.f90.fypp`.
+
+`src/mod_rng.f90.fypp`: splitmix64-hashed counters (stream key, field, periodic cell/face index),
+Box-Muller in FP32, two streams per step combined as `xi_A + beta_s xi_B` for the three RK3 stages
+(Delong et al. 2013). Samples and amplitudes are FP32 in every `PREC`, so FP64, DF and FP32 runs
+draw identical noise. `rng_step0` is the global index of the run's first step (set it in
+`set_init` when restarting). Compiler notes (nvfortran 25.5): a kernel cannot take a derived-type
+`value` argument (the stage noise goes as `keyA, keyB, beta`); `gauss` / `stage_gauss` take their
+arguments by reference (with `value` dummies the inlined `stage_gauss` returned one sample for every
+index at -O2); the 24-bit integers go through `integer(4)` variables before `real()` (otherwise
+`I2F.S64` in the SASS).
+
+Checked: the 64-bit integer sequence equals an independent numpy implementation bit for bit and the
+samples agree to FP32 rounding (7e-7) with the right moments; a gas at rest (64^2, 4e4 steps) reaches
+equipartition, mode-averaged (k >= 5) |u|^2, |v|^2, |T|^2, |rho|^2 at 0.997-1.007 of
+kB T / (rho dV), kB T^2 / (rho cv dV), rho^2 kB T / (p dV) in FP64, DF and FP32; DF with noise
+agrees with FP64 to 3e-14 after 40 steps; the FP32 SASS has no FP64 instruction.
 
 ## Adding a New Test Case
 
