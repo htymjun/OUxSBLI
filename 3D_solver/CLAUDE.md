@@ -199,7 +199,7 @@ together with FP64 WENO + LF on EVC and the OS shock.
 
 ### Precision modes (`PREC`, `KEEP_PREC`, `WENO_PREC='MIXED'`)
 
-Ports of the diffFP32 study (`~/diffFP32`); measurements in `docs/precision_modes.md`.
+Ports of the diffFP32 study (`~/diffFP32`); measurements in `docs/precision_results.md`.
 
 * **`KEEP_PREC='MIXED'`** (FP64 state). The unchanged KEEP2/4/6 run on `type(dev)`
   (`src/mod_prec.f90.fypp`): an FP32 base value and the deviation from it, an FP64 difference
@@ -208,7 +208,7 @@ Ports of the diffFP32 study (`~/diffFP32`); measurements in `docs/precision_mode
   (`KEEPm*`, picked by `interface KEEP` from the real(8) arguments). Every KEEP kernel uses it
   and the scheme stays conservative. diffFP32's cell form (FP32 `F(i+1/2) - F(i-1/2)`) was
   implemented, measured and removed: same density floor, 5x larger velocity error, not
-  conservative (docs/precision_modes.md).
+  conservative (docs/precision_results.md).
 * **`PREC='DF'`** (every configuration): state, RK stages, primitives, fluxes and all
   convective/viscous/LES arithmetic in `type(fltflt)` (FmaX, `extern/FmaX`). Declarations are
   `${RT}$` (templates, `src/prec.fypp`) or `REAL_T` (plain sources, cpp from CMake); `mod_prec`

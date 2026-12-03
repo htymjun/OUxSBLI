@@ -20,27 +20,60 @@ CMake detects changes to `config.fypp` and re-runs fypp on every affected templa
 
 ## config.fypp Reference
 
-All compile-time options are set here. Below is a full listing with allowed values.
+All compile-time options are set here. A switch that is not in `config.fypp` takes the
+default in the "If omitted" column; "required" means every case must set it. Values are
+case-sensitive (`'DF'`, not `'df'`).
 
-| Variable | Type | Values | Default (NSTGV) | Effect |
-|----------|------|--------|-----------------|--------|
-| `VISC` | string | `'Euler'`, `'NS'`, `'LES'` | `'NS'` | Physics model |
-| `SCHEME` | string | `'KEEP'`, `'SLAU'`, `'Hybrid'` | `'SLAU'` | Convective flux scheme |
-| `ORDER` | int | `2`, `4`, `6` | `6` | Spatial accuracy (convective + viscous) |
-| `VISC_ORDER` | int | `2`, `4`, `6` | *(defaults to `ORDER`)* | Override viscous stencil order |
-| `TVD` | string | `'none'`, `'tvd'`, `'hybrid'` | `'hybrid'` | TVD limiter for reconstruction |
-| `SLAU_VARIANT` | string | `'SLAU'`, `'HRSLAU2'` | `'HRSLAU2'` | SLAU flux variant |
-| `RESCALE` | bool | `True`, `False` | `False` | SBLI reference-state rescaling |
-| `COMMZ` | bool | `True`, `False` | `False` | z-direction MPI halo decomposition |
-| `RK` | int | `3`, `4` | `3` | Runge-Kutta stages (TVD-RK3 or RK4) |
-| `RESTART` | bool | `True`, `False` | `False` | Read initial condition from checkpoint |
-| `BC_X` | bool | `True`, `False` | `False` | Wall/inflow BCs in x (False → periodic) |
-| `BC_Y` | bool | `True`, `False` | `False` | Wall/inflow BCs in y |
-| `BC_Z` | bool | `True`, `False` | `False` | Wall/inflow BCs in z |
-| `ORDER_IO` | int | computed | `ORDER // 2 - 1` | Ghost-cell count for I/O interpolation |
-| `OUTPUT_PRECISION` | int | `4`, `8` | `4` | VTK output float precision (kind dispatch: real*4 vs real*8). Single precision can't resolve 6th-order convergence trends or tight Cf tolerances — the EVC/BL/OS validation tests set this to `8`. |
+### Physics and discretisation
 
-> **Note:** `COMMZ = True` and `RESCALE = True` cannot be combined.
+| Variable | Values | If omitted | Solvers | Effect |
+|----------|--------|------------|---------|--------|
+| `VISC` | `'Euler'`, `'NS'`, `'LES'` | required | all | Physics model |
+| `SCHEME` | `'KEEP'`, `'SLAU'`, `'Hybrid'` | required | all | Convective flux scheme |
+| `ORDER` | `2`, `4`, `6` | required | all | Spatial accuracy (convective + viscous stencils, ghost cells) |
+| `VISC_ORDER` | `2`, `4`, `6` | 3D: `ORDER`; 2D: `4` if `ORDER` ≥ 4, else `2` | all | Viscous stencil order |
+| `TVD` | `'none'`, `'tvd'`, `'hybrid'` | required | all | TVD limiter for MUSCL reconstruction |
+| `SLAU_VARIANT` | `'SLAU'`, `'HRSLAU2'` | required | all | SLAU flux variant |
+| `RECON` | `'MUSCL'`, `'WENO'` | `'MUSCL'` | 3D, 2D | SLAU-family face reconstruction. `'WENO'` (WENO5-Z) needs `ORDER = 6` and `SCHEME = 'SLAU'` or `'Hybrid'` |
+| `RIEMANN` | `'SLAU'`, `'LF'` | `'SLAU'` | 3D, 2D | Face flux of the SLAU-family kernels: SLAU (`SLAU_VARIANT`) or local Lax-Friedrichs. `'LF'` needs `SCHEME = 'SLAU'` or `'Hybrid'` |
+| `RK` | `3`, `4` | required | all | Runge-Kutta stages (TVD-RK3 or classical RK4) |
+| `RESCALE` | `True`, `False` | required | all (`True`: 3D only) | SBLI reference-state rescaling |
+
+### Precision
+
+See [Precision Modes](precision.md) for how to use these and which combinations are allowed.
+
+| Variable | Values | If omitted | Solvers | Effect |
+|----------|--------|------------|---------|--------|
+| `PREC` | `'FP64'`, `'DF'`, `'FP32'` | `'FP64'` | DF: 3D, 2D; FP32: 2D | Precision of the whole solver state. `'DF'`: double-float (FmaX); `'FP32'`: single precision |
+| `KEEP_PREC` | `'FP64'`, `'MIXED'` | `'FP64'` | 3D | KEEP flux in difference-first mixed precision (FP64 state). Needs `SCHEME = 'KEEP'`, `PREC = 'FP64'` |
+| `WENO_PREC` | `'FP64'`, `'W32P64'`, `'MIXED'` | `'FP64'` | 3D, 2D | Precision inside WENO5-Z. Has an effect only with `RECON = 'WENO'`; needs `PREC = 'FP64'` |
+| `OUTPUT_PRECISION` | `4`, `8` | `4` | all | VTK output float size (real*4 or real*8). Independent of `PREC`. Single precision cannot resolve 6th-order convergence trends or tight Cf tolerances, so the EVC/BL/OS validation tests set `8` |
+
+### Boundaries, parallelisation, I/O
+
+| Variable | Values | If omitted | Solvers | Effect |
+|----------|--------|------------|---------|--------|
+| `BC_X` | `True`, `False` | `True` | all | Wall/inflow BCs in x (`False` → periodic) |
+| `BC_Y` | `True`, `False` | `True` | all | Same for y |
+| `BC_Z` | `True`, `False` | `False` | 3D | Same for z |
+| `COMMZ` | `True`, `False` | `False` | 3D | z-direction MPI halo decomposition with overlapped communication. Cannot be combined with `RESCALE = True` |
+| `MPI` | `'CPU'`, `'GPU'` | `'CPU'` | 3D | z-halo transport with `COMMZ`: through pinned host buffers (`'CPU'`) or device buffers passed to a CUDA-aware MPI (`'GPU'`) |
+| `BC_FORCING` | `True`, `False` | `False` | 3D (SWLBLI) | Time-dependent blowing/suction strip in `set_bc`. `RESCALE = True` unsupported |
+| `RESTART` | `True`, `False` | required | all | Read the initial condition from a checkpoint |
+| `ORDER_IO` | int | — | all | Ghost-cell count for I/O interpolation; set it to `ORDER // 2 - 1` |
+
+### 2D_solver only
+
+| Variable | Values | If omitted | Effect |
+|----------|--------|------------|--------|
+| `VISCOSITY` | `'Sutherland'`, `'Const'` | `'Sutherland'` | Viscosity law; `'Const'` uses `mu0` from `mod_globals.f90` |
+| `SOURCE` | `True`, `False` | `False` | Cell sources (body force, friction, cooling). Needs `VISC = 'NS'` and periodic x and y; the case supplies `set_force` and `fric`, `cool`, `p0` |
+| `OUTPUT_RAW` | `True`, `False` | `False` | Write the interior state as raw float64 `data/Q#####.dat` instead of VTK |
+| `FLUCT` | `True`, `False` | `False` | Thermal fluctuations (Landau-Lifshitz stochastic fluxes). Needs `VISC = 'NS'`, `VISCOSITY = 'Const'`, `VISC_ORDER = 2`, `RK = 3`, periodic x and y; `kB` and `seed` in `mod_globals.f90` |
+
+The build stops with a message from `src/mod_constant.f90.fypp` when a combination is not
+allowed (for example `RECON = 'WENO'` with `ORDER = 4`).
 
 ### Example: NSTGV config.fypp
 
@@ -117,7 +150,7 @@ Thread-block sizes must be tuned to the GPU architecture and grid size for best 
 | `id_visc` (integer) | Euler | Navier-Stokes | LES |
 | `id_accuracy` (integer) | 2nd order | 4th order | 6th order |
 | `id_tvd` (integer) | no TVD | tvd | hybrid |
-| `id_slau` (integer) | SLAU | HRSLAU2 | — |
+| `id_slau` (integer) | SLAU | HRSLAU2 | LF (`RIEMANN = 'LF'`) |
 | `id_rescale` (integer) | off | on | — |
 | `id_bc_x/y/z` (integer) | periodic | wall/inflow | — |
 | `id_scheme` | integer(2) = KEEP | real(2) = SLAU | real(8) = Hybrid |
@@ -203,4 +236,4 @@ cd build && mpirun -n 2 ./a.out
 cp -r 2D_solver/OS 2D_solver/MYCASE
 ```
 
-Same edit pattern. Run with `mpirun -n 1 ./a.out`.
+Same edit pattern. Run with `mpirun -n 2 ./a.out`: the even rank computes and the odd rank writes the output, so a single rank produces no files.

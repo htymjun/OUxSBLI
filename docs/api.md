@@ -64,7 +64,7 @@ These are patched into the copied `config.fypp`:
 | `scheme` | `SCHEME` | str | `'KEEP'`, `'SLAU'`, `'Hybrid'` |
 | `accuracy` | `ORDER` | int | `2`, `4`, `6` |
 | `visc_order` | `VISC_ORDER` | int | `2`, `4`, `6` |
-| `tvd` | `TVD` | str | `'none'`, `'tvd'`, `'hybdir'` |
+| `tvd` | `TVD` | str | `'none'`, `'tvd'`, `'hybrid'` |
 | `slau` | `SLAU_VARIANT` | str | `'SLAU'`, `'HRSLAU2'` |
 | `rescale` | `RESCALE` | bool | `True`, `False` |
 | `recal` | `RESTART` | bool | `True`, `False` |
@@ -74,12 +74,28 @@ These are patched into the copied `config.fypp`:
 | `commz` | `COMMZ` | bool | `True`, `False` |
 | `gpumpi` | `GPUMPI` | bool | `True`, `False` |
 | `output_precision` | `OUTPUT_PRECISION` | int | `4`, `8` |
+| `recon` | `RECON` | str | `'MUSCL'`, `'WENO'` |
+| `riemann` | `RIEMANN` | str | `'SLAU'`, `'LF'` |
+| `prec` | `PREC` | str | `'FP64'`, `'DF'`, `'FP32'` (FP32: 2D only) |
+| `keep_prec` | `KEEP_PREC` | str | `'FP64'`, `'MIXED'` (3D, KEEP only) |
+| `weno_prec` | `WENO_PREC` | str | `'FP64'`, `'W32P64'`, `'MIXED'` |
 | `viscosity` | `VISCOSITY` | str | `'Sutherland'`, `'Const'` (2D only) |
 | `sources` | `SOURCE` | bool | `True`, `False` (2D only; not `source`, which names the case directory) |
 | `output_raw` | `OUTPUT_RAW` | bool | `True`, `False` (2D only) |
 | `fluct` | `FLUCT` | bool | `True`, `False` (2D only) |
 
-String values for `scheme` and `visc` are case-insensitive (`'slau'` → `'SLAU'`, `'ns'` → `'NS'`).
+String values of `scheme`, `visc`, `tvd`, `slau`, `recon`, `riemann`, `prec`, `keep_prec`, `weno_prec` and `viscosity` are case-insensitive (`'slau'` → `'SLAU'`, `'ns'` → `'NS'`, `'df'` → `'DF'`). If the case's `config.fypp` has no line for a parameter (for example `PREC`), `Case` appends the `#:set` line.
+
+#### Overriding every Case: `OUXSBLI_CONFIG`
+
+The environment variable `OUXSBLI_CONFIG` holds comma-separated `key=value` pairs that are added to the keyword arguments of every `Case`. Use it to run an existing script or test in another configuration without editing it:
+
+```bash
+OUXSBLI_CONFIG="prec=df" pytest ouxsbli/tests/test_etgv.py
+OUXSBLI_CONFIG="keep_prec=mixed" python my_study.py
+```
+
+See [Precision Modes](precision.md).
 
 > **Note:** `bc_z` has no entry in the alias table above but still works — any keyword not recognised as an alias is matched case-insensitively against the raw `config.fypp` macro name, so `bc_z=True` reaches `BC_Z` the same way an arbitrary `mod_globals.f90` parameter would.
 

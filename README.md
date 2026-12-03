@@ -17,6 +17,7 @@ OUxSBLI is a GPU-accelerated CFD code with Python-API written in CUDA Fortran. I
 | [Quick Start](docs/quickstart.md) | Run your first simulation in minutes |
 | [Installation](docs/installation.md) | Full setup guide for a fresh machine |
 | [Configuration](docs/configuration.md) | config.fypp reference and rebuild workflow |
+| [Precision Modes](docs/precision.md) | FP64 / double-float / FP32 / mixed precision: how to set them in config.fypp |
 | [Theory](docs/theory.md) | Numerical methods and governing equations |
 | [Python API](docs/api.md) | `ouxsbli` package reference |
 
