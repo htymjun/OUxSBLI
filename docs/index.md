@@ -55,6 +55,7 @@ case.run(nranks=2)
 | **TVD reconstruction** | tvd and hybrid limiters |
 | **TVD-RK3 / RK4** | 3-stage and 4-stage time integration |
 | **MPI decomposition** | z-direction with overlapped communication |
+| **Precision modes** | FP64 (default), double-float (`PREC='DF'`), FP32 (`PREC='FP32'`, 2D) and mixed-precision KEEP/WENO — see [Precision Modes](precision.md) |
 | **Curvilinear solver** | O-grid for wing/airfoil cases (NACA 0012, compression corner) |
 | **Python API** | `Case` class for parametric runs and convergence studies |
 

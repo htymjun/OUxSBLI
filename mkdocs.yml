@@ -28,7 +28,34 @@ theme:
 
 plugins:
   - search:
-      lang: en
+      lang:
+        - en
+        - ja
+  # English pages are <page>.md, Japanese pages <page>.ja.md (suffix layout).
+  # The language switcher in the header is added by reconfigure_material.
+  - i18n:
+      docs_structure: suffix
+      reconfigure_material: true
+      reconfigure_search: true
+      languages:
+        - locale: en
+          default: true
+          name: English
+          build: true
+        - locale: ja
+          name: 日本語
+          build: true
+          site_name: OUxSBLI
+          nav_translations:
+            Home: ホーム
+            Quick Start: クイックスタート
+            Installation: インストール
+            Configuration: 設定
+            Precision Modes: 精度モード
+            Precision Results: 精度の計測結果
+            AI Workflow: AI ワークフロー
+            Theory: 理論
+            Python API: Python API
 
 markdown_extensions:
   - admonition
@@ -58,6 +85,8 @@ nav:
   - Quick Start: quickstart.md
   - Installation: installation.md
   - Configuration: configuration.md
+  - Precision Modes: precision.md
+  - Precision Results: precision_results.md
   - AI Workflow: ai_development_workflow.md
   - Theory: theory.md
   - Python API: api.md

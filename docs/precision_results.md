@@ -1,12 +1,21 @@
-# Precision modes of KEEP: FP64, DF, difference-first mixed
+# Precision Results
 
-Ports of the diffFP32 study into `3D_solver` (configuration: `PREC`, `KEEP_PREC`,
-`WENO_PREC='MIXED'`; implementation notes: "Precision modes" in `3D_solver/CLAUDE.md`).
+Measurements behind the [Precision Modes](precision.md) guide: accuracy of `PREC = 'DF'`,
+`PREC = 'FP32'`, `KEEP_PREC = 'MIXED'` and `WENO_PREC` against FP64, and their cost. The
+modes follow a separate study of FP32/FP64 placement (diffFP32). Implementation notes are in
+"Precision modes" of `3D_solver/CLAUDE.md` and `2D_solver/CLAUDE.md`.
+
+!!! note "MIXED_CELL"
+    `MIXED_CELL` in the tables below is a cell form of the mixed KEEP flux that was measured
+    and then removed (see [the decision below](#difffp32-rules)).
+    It cannot be selected any more; the rows remain as the record of that comparison.
+
+## 3D_solver: DF and mixed KEEP
 
 Machine: NVIDIA RTX PRO 6000 Blackwell Max-Q (sm_120, FP64:FP32 = 1:64), driver 595.58.03,
 NVIDIA HPC SDK 26.5, 2 MPI ranks (one compute rank). Branch `fp32fp64-dfmix`.
 
-## Correctness against FP64
+### Correctness against FP64
 
 DF and the mixed forms against FP64 on the same build. Metric: max |q - q_FP64| / max |q_FP64| of the
 last snapshot (`OUTPUT_PRECISION=8`). DF (`PREC='DF'`), 40 steps (SWLBLI 2 steps, analytic
@@ -82,7 +91,7 @@ bit-identical to before; DF vs FP64 rho 5.7e-14, p 3.5e-13, velocity 1.1e-13. Wi
 the 3D cases whose `set.f90` keeps state arithmetic in `!$cuf` loops (e.g. SWTBLI, BL, OS, STZ)
 still do not build with `PREC='DF'`; the table at the top was measured with HPC SDK 26.5.
 
-## diffFP32's rules (`ouxsbli/tests/test_prec_difffp32.py`, slow)
+## diffFP32's rules (`ouxsbli/tests/test_prec_difffp32.py`, slow) { #difffp32-rules }
 
 3D EVC (Euler vortex, density amplitude ~2e-7, one period), L2(rho) at n = 64/128/256:
 
@@ -137,7 +146,7 @@ Existing suites: `pytest -m "not slow"` 33 passed / 14 skipped (same as d911d5a)
 floors at 2.7e-10 (FP64 5e-13 at N = 1024), W32P64 follows FP64. diffFP32's
 `tools/check_identities.py`: all identities hold.
 
-## Cost (`python -m ouxsbli.analysis.bench_prec --n 256 --steps 20`)
+## 3D_solver: cost (`python -m ouxsbli.analysis.bench_prec --n 256 --steps 20`)
 
 ETGV 256^3, RK4, 20 steps; GPU time per step [ms] from nsys. "ops" is the SASS census of
 `calc_keep_x_in` (FP64 pipe: D* and F2F/I2F with an F64 operand; FP32: FADD/FMUL/FFMA/FSETP/
