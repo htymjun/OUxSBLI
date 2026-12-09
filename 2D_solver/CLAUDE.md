@@ -168,7 +168,7 @@ Rules for code that runs on the device (they keep FP64 bit-identical and FP32 fr
   which are computed once as index bounds `i_sh` and `i_09`.
 
 Accuracy against FP64 (40 steps, `prec2d` runs; `ouxsbli/tests/test_prec_2d.py`): see
-`docs/precision_modes.md`. HR-SLAU2 configurations differ at 1e-9..1e-3 under DF and FP32 for the
+`docs/precision_results.md`. HR-SLAU2 configurations differ at 1e-9..1e-3 under DF and FP32 for the
 same reason as in 3D (the 0/1 wiggle switch); compare them with `SLAU_VARIANT = 'SLAU'`.
 
 ## Constant viscosity, cell sources, raw state files

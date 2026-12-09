@@ -8,7 +8,7 @@ the metric is max |q - q_FP64| / max |q_FP64| of the last snapshot
   * DF must agree with FP64 to DF rounding (DF_TOL). HR-SLAU2 configurations are
     left out: its wiggle detector is a 0/1 switch on the sign of products of
     pressure differences, which are exactly 0 in FP64 in uniform regions and
-    +-1e-30 under DF (docs/precision_modes.md), so the plain-SLAU variant is run.
+    +-1e-30 under DF (docs/precision_results.md), so the plain-SLAU variant is run.
   * FP32 must agree with FP64 to FP32 rounding (FP32_TOL), and its executable
     must contain no FP64 instruction in any kernel (SASS census).
 """

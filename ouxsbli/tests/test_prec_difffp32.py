@@ -41,7 +41,7 @@ def _evc_errors(monkeypatch, mode, accuracy, params):
 
 _FP64 = {}
 FLOOR = pytest.mark.xfail(strict=True, reason="FP32 rounding of the deviations accumulates to "
-                          "L2(rho) ~ 3e-10 over a period (docs/precision_modes.md)")
+                          "L2(rho) ~ 3e-10 over a period (docs/precision_results.md)")
 
 
 @pytest.mark.integration
