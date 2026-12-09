@@ -21,6 +21,7 @@ The 2D solver uses CMake (like 3D); `2D_solver/src/calc_flux_base.f90.fypp` is p
 | OS   | 2D oblique shock (M=2, θ=8°, SLAU, Euler) |
 | SBLI | Oblique shock / laminar BL interaction (M=2.15, β=30.8°, Re_Xsh≈1e5) |
 | ST   | Sod shock tube |
+| TURB | Forced weakly compressible 2D turbulence (Ma 0.3, periodic) — see below |
 | SWLBLI | 2D precursor of `3D_solver/SWLBLI`: oblique shock / laminar BL interaction (M=2.15, β=32.72°, p_tot=100 kPa, Xsh=100 mm, 2700×480, SLAU) — see below |
 
 ## WENO5-Z and Lax-Friedrichs
@@ -219,6 +220,15 @@ samples agree to FP32 rounding (7e-7) with the right moments; a gas at rest (64^
 equipartition, mode-averaged (k >= 5) |u|^2, |v|^2, |T|^2, |rho|^2 at 0.997-1.007 of
 kB T / (rho dV), kB T^2 / (rho cv dV), rho^2 kB T / (p dV) in FP64, DF and FP32; DF with noise
 agrees with FP64 to 3e-14 after 40 steps; the FP32 SASS has no FP64 instruction.
+
+## TURB: long sampling of forced 2D turbulence
+
+Periodic forced 2D turbulence (`SOURCE = True`, `VISCOSITY = 'Const'`, `PREC = 'DF'`, native VTR).
+`python3 make_init.py RST` writes `init.dat` from an incompressible field (an ns2d restart) plus its
+pseudo-sound dilatational velocity; without `init.dat` the run starts from a gas at rest.
+`bash calc.sh` builds and runs twice: a spin-up (`stage = 0`), then a restart from its final state
+(`restart.dat`, read in `set_init`) that writes `nsample` outputs every `tsample` to `build/data/`.
+A restart is not bit-exact (the DF state is saved as real(8)).
 
 ## Adding a New Test Case
 
