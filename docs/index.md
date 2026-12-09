@@ -89,6 +89,7 @@ case.run(nranks=2)
 | OS   | Euler | Oblique shock (M=2, θ=8°) |
 | SBLI | NS | 2D shock-boundary layer interaction |
 | ST   | Euler | Sod shock tube |
+| TURB | NS | Forced weakly compressible 2D turbulence (Ma 0.3, periodic) |
 
 ### Curvilinear (`3D_solver_curv/`)
 

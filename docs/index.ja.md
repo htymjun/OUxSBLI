@@ -89,6 +89,7 @@ case.run(nranks=2)
 | OS   | Euler | 斜め衝撃波(M=2、θ=8°) |
 | SBLI | NS | 2 次元衝撃波・境界層干渉 |
 | ST   | Euler | Sod 衝撃波管 |
+| TURB | NS | 強制された弱圧縮性 2 次元乱流(Ma 0.3、周期境界) |
 
 ### 曲線座標 (`3D_solver_curv/`)
 
