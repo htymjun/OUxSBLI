@@ -159,10 +159,12 @@ For issue-driven AI work:
   do not merge migration work directly into `stable`.
 - Keep the existing CUDA Fortran implementation available on `cuda-c-stable`
   while CUDA C paths are introduced.
-- CUDA Fortran performance PRs merged into `stable` may trigger a CUDA C
-  carry-over issue when they carry a performance-style label, a `perf:` commit,
-  a `perf:` PR title, or a `perf/*` branch name. The follow-up issue evaluates
-  usefulness for `cuda-c-stable`; it does not imply automatic porting.
+- Merging a CUDA Fortran performance PR into `stable` does not open a CUDA C
+  carry-over issue automatically. Open one by hand (CUDA C Performance
+  Carry-over template, or `gh workflow run cuda-c-followup-from-perf.yml -f
+  pr_number=<N>` for a PR with a performance label, `perf:` commit or title, or
+  `perf/*` branch). The issue evaluates usefulness for `cuda-c-stable`; it does
+  not imply automatic porting.
 - The CUDA C milestone starts from the current CUDA Fortran `stable` baseline.
   The historical `CUDA_C_JAX_Python` branch is out of scope; reusing code or
   structure from it requires a decision recorded in an issue first.

@@ -1,15 +1,15 @@
 name: Create CUDA C follow-up for CUDA Fortran performance PRs
 
-# NOTE: `pull_request_target` always runs the workflow file from the BASE branch
-# of the pull request. This file therefore has no effect until it is merged into
-# `stable`; a copy living only on a feature branch never fires. The script never
-# checks out pull-request code, so the elevated `issues: write` permission is not
-# exposed to untrusted contributions.
+# Manual only. Merging a PR into `stable` no longer opens a follow-up issue: the
+# automatic `pull_request_target` trigger was removed (the project stopped the
+# automatic CUDA C follow-ups, and GitHub now blocks that trigger on public
+# repositories by default, so every merge ended in a startup failure).
+# Run it from the Actions tab or with
+#   gh workflow run cuda-c-followup-from-perf.yml -f pr_number=<N>
+# to open a follow-up for one merged PR. It still requires a performance signal
+# (label, `perf:` commit or title, `perf/*` branch) on that PR.
 
 on:
-  pull_request_target:
-    types: [closed]
-    branches: ["stable"]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -23,16 +23,15 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: cuda-c-followup-${{ github.event.pull_request.number || inputs.pr_number }}
+  group: cuda-c-followup-${{ inputs.pr_number }}
   cancel-in-progress: false
 
 jobs:
   create-followup:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     steps:
       - name: Create CUDA C follow-up issue
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
         env:
           PR_NUMBER: ${{ inputs.pr_number }}
         with:
@@ -44,24 +43,18 @@ jobs:
             // renamed or re-cased milestone does not silently detach follow-ups.
             const MILESTONE_TITLE = "porting to cuda c";
 
-            let pr;
-            if (context.eventName === "workflow_dispatch") {
-              // `core.getInput` reads *action* inputs, not workflow_dispatch
-              // inputs; the dispatch value must come through the step env.
-              const prNumber = Number(process.env.PR_NUMBER);
-              if (!Number.isInteger(prNumber) || prNumber <= 0) {
-                core.setFailed(`Invalid pr_number input: ${process.env.PR_NUMBER}`);
-                return;
-              }
-              const response = await github.rest.pulls.get({
-                owner,
-                repo,
-                pull_number: prNumber,
-              });
-              pr = response.data;
-            } else {
-              pr = context.payload.pull_request;
+            // `core.getInput` reads *action* inputs, not workflow_dispatch
+            // inputs; the dispatch value must come through the step env.
+            const prNumber = Number(process.env.PR_NUMBER);
+            if (!Number.isInteger(prNumber) || prNumber <= 0) {
+              core.setFailed(`Invalid pr_number input: ${process.env.PR_NUMBER}`);
+              return;
             }
+            const { data: pr } = await github.rest.pulls.get({
+              owner,
+              repo,
+              pull_number: prNumber,
+            });
 
             if (!pr?.merged) {
               core.info("PR is not merged; no follow-up needed.");
