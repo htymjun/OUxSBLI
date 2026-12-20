@@ -4,7 +4,13 @@
 #define PURE pure
 #endif
 !> Module for Large-Eddy Simulation (LES) subgrid-scale modeling
-!> Implements DNS/RANS and dynamic Smagorinsky LES turbulence models
+!> Implements the stimulated small-scale (SMS) eddy-viscosity model
+!>
+!> The test filter T(x) = x0 + 1/4 * (sum of 6 face neighbours - 6 x0) is only
+!> needed at the centre (for qc2) and through its central differences.  Those
+!> are written out directly, so each velocity component reads the 25-point
+!> diamond |di|+|dj|+|dk| <= 2 straight from global memory instead of copying
+!> a 5x5x5 block into local arrays and filtering all 27 points of it.
 module calc_les
   use mod_prec
   use mod_constant, only : tan10deg2
@@ -13,45 +19,75 @@ module calc_les
   public calc_mut
 contains
 
-  !> Compute velocity gradients from 3x3x3 stencil
-  !> Used for strain rate and vorticity calculations in LES modeling
-  PURE attributes(device) subroutine calc_differential(u,v,w,dx,dy,dz,dudx,dudy,dudz,dvdx,dvdy,dvdz,dwdx,dwdy,dwdz)
-    REAL_T, intent(in), dimension(3,3,3) :: u  !< u velocity 3x3x3 stencil
-    REAL_T, intent(in), dimension(3,3,3) :: v  !< v velocity 3x3x3 stencil
-    REAL_T, intent(in), dimension(3,3,3) :: w  !< w velocity 3x3x3 stencil
-    real(8), intent(in), value            :: dx, dy, dz !< inverse grid spacing (1/dx, 1/dy, 1/dz)
-    REAL_T, intent(out) :: dudx, dudy, dudz, dvdx, dvdy, dvdz, dwdx, dwdy, dwdz  !< strain rate components
-    dudx = 0.5d0 * (-u(1,2,2) + u(3,2,2)) * dx
-    dudy = 0.5d0 * (-u(2,1,2) + u(2,3,2)) * dy
-    dudz = 0.5d0 * (-u(2,2,1) + u(2,2,3)) * dz
-    dvdx = 0.5d0 * (-v(1,2,2) + v(3,2,2)) * dx
-    dvdy = 0.5d0 * (-v(2,1,2) + v(2,3,2)) * dy
-    dvdz = 0.5d0 * (-v(2,2,1) + v(2,2,3)) * dz
-    dwdx = 0.5d0 * (-w(1,2,2) + w(3,2,2)) * dx
-    dwdy = 0.5d0 * (-w(2,1,2) + w(2,3,2)) * dy
-    dwdz = 0.5d0 * (-w(2,2,1) + w(2,2,3)) * dz
-  end subroutine calc_differential
+  !> Gradients of one velocity component, unfiltered (g) and test-filtered (gh),
+  !> plus qd = x0 - T(x)0.  Near the boundary the filter is skipped (gh = g, qd = 0).
+  !$dir inline
+  PURE attributes(device) subroutine grad_and_filter(nx, ny, nz, i, j, k, dx, dy, dz, interior, q, g, gh, qd)
+    integer, intent(in), value              :: nx, ny, nz, i, j, k
+    real(8), intent(in), value              :: dx, dy, dz  !< inverse grid spacing
+    logical, intent(in), value              :: interior    !< 25-point diamond is inside the domain
+    REAL_T, intent(in), device, contiguous :: q(nx,ny,nz)
+    REAL_T, intent(out) :: g(3), gh(3), qd
+    REAL_T q0, xm, xp, ym, yp, zm, zp
+    REAL_T ddx, ddy, ddz
+
+    q0 = q(i,j,k)
+    xm = q(i-1,j,k); xp = q(i+1,j,k)
+    ym = q(i,j-1,k); yp = q(i,j+1,k)
+    zm = q(i,j,k-1); zp = q(i,j,k+1)
+    ! u(+1) - u(-1) along each direction
+    ddx = xp - xm
+    ddy = yp - ym
+    ddz = zp - zm
+    g(1) = 0.5d0 * ddx * dx
+    g(2) = 0.5d0 * ddy * dy
+    g(3) = 0.5d0 * ddz * dz
+
+    if (interior) then
+      ! T(+e) - T(-e) = -1/2 (u(+e) - u(-e))
+      !               + 1/4 [u(+2e) - u(-2e) + sum_{s _|_ e} (u(+e+s) - u(-e+s))]
+      gh(1) = 0.5d0 * dx * (-0.5d0 * ddx + 0.25d0 * ( &
+              (q(i+2,j,k) - q(i-2,j,k)) &
+            + (q(i+1,j-1,k) - q(i-1,j-1,k)) + (q(i+1,j+1,k) - q(i-1,j+1,k)) &
+            + (q(i+1,j,k-1) - q(i-1,j,k-1)) + (q(i+1,j,k+1) - q(i-1,j,k+1))))
+      gh(2) = 0.5d0 * dy * (-0.5d0 * ddy + 0.25d0 * ( &
+              (q(i,j+2,k) - q(i,j-2,k)) &
+            + (q(i-1,j+1,k) - q(i-1,j-1,k)) + (q(i+1,j+1,k) - q(i+1,j-1,k)) &
+            + (q(i,j+1,k-1) - q(i,j-1,k-1)) + (q(i,j+1,k+1) - q(i,j-1,k+1))))
+      gh(3) = 0.5d0 * dz * (-0.5d0 * ddz + 0.25d0 * ( &
+              (q(i,j,k+2) - q(i,j,k-2)) &
+            + (q(i-1,j,k+1) - q(i-1,j,k-1)) + (q(i+1,j,k+1) - q(i+1,j,k-1)) &
+            + (q(i,j-1,k+1) - q(i,j-1,k-1)) + (q(i,j+1,k+1) - q(i,j+1,k-1))))
+      ! x0 - T(x)0 = -1/4 (sum of 6 neighbours - 6 x0)
+      qd = -0.25d0 * ((xm - q0) + (xp - q0) + (ym - q0) + (yp - q0) + (zm - q0) + (zp - q0))
+    else
+      gh = g
+      qd = 0.d0
+    endif
+  end subroutine grad_and_filter
 
 
-  PURE attributes(device) function SMS(u,v,w,u_test,v_test,w_test,dx,dy,dz,qc2) result(nut)
-    REAL_T, intent(in), dimension(3,3,3) :: u, v, w, u_test, v_test, w_test
+  !> SMS eddy viscosity from the resolved (g*) and test-filtered (h*) velocity gradients
+  !> g*(1:3) = d/dx, d/dy, d/dz of u, v, w
+  !$dir inline
+  PURE attributes(device) function SMS(gu, gv, gw, hu, hv, hw, dx, dy, dz, qc2) result(nut)
+    REAL_T, intent(in) :: gu(3), gv(3), gw(3), hu(3), hv(3), hw(3)
     real(8), intent(in), value :: dx, dy, dz
     REAL_T, intent(in) :: qc2
-    REAL_T dudx, dudy, dudz, dvdx, dvdy, dvdz, dwdx, dwdy, dwdz
-    REAL_T dudxh, dudyh, dudzh, dvdxh, dvdyh, dvdzh, dwdxh, dwdyh, dwdzh
     REAL_T nut, rtheta, ftheta, vor(3), vorh(3), vorticity_diff(3), vor2, vorh2, vorticity_diff2, svor2, tan2, S2
-    real(8) a1, a2, delta
-    real(8), parameter :: Cm = 0.06d0, alpha = 0.5d0
-    call calc_differential(u, v, w, dx, dy, dz, dudx, dudy, dudz, dvdx, dvdy, dvdz, dwdx, dwdy, dwdz)
-    call calc_differential(u_test,v_test,w_test,dx, dy, dz, dudxh,dudyh,dudzh,dvdxh,dvdyh,dvdzh,dwdxh,dwdyh,dwdzh)
+    REAL_T sv
+    real(8) a1, a2, la1, la2, delta
+    real(8), parameter :: Cm = 0.06d0
+    ! alpha = 0.5 is hard-wired below: S2**(alpha/2) * qc2**((1-alpha)/2) = (S2*qc2)**(1/4),
+    ! delta**(1+alpha) = delta*sqrt(delta)
 
-    vor(1)  = dwdy - dvdz
-    vor(2)  = dudz - dwdx
-    vor(3)  = dvdx - dudy
+    vor(1)  = gw(2) - gv(3)
+    vor(2)  = gu(3) - gw(1)
+    vor(3)  = gv(1) - gu(2)
 
-    vorh(1) = dwdyh - dvdzh
-    vorh(2) = dudzh - dwdxh
-    vorh(3) = dvdxh - dudyh
+    vorh(1) = hw(2) - hv(3)
+    vorh(2) = hu(3) - hw(1)
+    vorh(3) = hv(1) - hu(2)
 
     vorticity_diff(1) = vor(1) - vorh(1)
     vorticity_diff(2) = vor(2) - vorh(2)
@@ -61,46 +97,27 @@ contains
     vorh2 = vorh(1)**2 + vorh(2)**2 + vorh(3)**2
     vorticity_diff2 = vorticity_diff(1)**2 + vorticity_diff(2)**2 + vorticity_diff(3)**2
 
-    svor2 = 2.d0 * sqrt(vor2) * sqrt(vorh2) + vorh2 + vor2 - vorticity_diff2
+    sv    = 2.d0 * sqrt(vor2 * vorh2)
+    svor2 = sv + vorh2 + vor2 - vorticity_diff2
 
     if (abs(svor2) < 1.d-30) then
       tan2 = 0.d0
     else
-      tan2 = (2.d0 * sqrt(vorh2) * sqrt(vor2) - vorh2 - vor2 + vorticity_diff2) / svor2
+      tan2 = (sv - vorh2 - vor2 + vorticity_diff2) / svor2
     endif
 
     rtheta = tan2 / tan10deg2
     ftheta = min(1.d0, rtheta**2)
 
-    S2 = 2.d0 * (dudx**2 + dvdy**2 + dwdz**2) + ((dvdx + dudy)**2 + (dwdy + dvdz)**2 + (dudz + dwdx)**2)
+    S2 = 2.d0 * (gu(1)**2 + gv(2)**2 + gw(3)**2) + ((gv(1) + gu(2))**2 + (gw(2) + gv(3))**2 + (gu(3) + gw(1))**2)
     ! aspect ratio
     a1    = min(dx, dy, dz) / dx
     a2    = min(dx, dy, dz) / dy
-    delta = cosh(sqrt(4.d0 * ((log(a1))**2 - log(a1) * log(a2) + (log(a2))**2) / 27.d0)) * (dx * dy * dz)**(-1.d0/3.d0) 
-    nut   = ftheta * Cm * (S2**(0.5d0 * alpha)) * (qc2**(0.5d0 * (1.d0 - alpha))) * (delta**(1.d0 + alpha))
+    la1   = log(a1)
+    la2   = log(a2)
+    delta = cosh(sqrt(4.d0 * (la1**2 - la1 * la2 + la2**2) / 27.d0)) * (dx * dy * dz)**(-1.d0/3.d0)
+    nut   = ftheta * Cm * sqrt(sqrt(S2 * qc2)) * (delta * sqrt(delta))
   end function SMS
-
-
-  PURE attributes(device) function test_filter(x) result(xh)
-    REAL_T, intent(in), dimension(3,3,3) :: x
-    REAL_T xh
-    xh = x(2,2,2) + 0.25d0 * (x(1,2,2) - 2.d0 * x(2,2,2) + x(3,2,2) &
-                            + x(2,1,2) - 2.d0 * x(2,2,2) + x(2,3,2) &
-                            + x(2,2,1) - 2.d0 * x(2,2,2) + x(2,2,3))
-  end function test_filter
-
-
-  PURE attributes(device) function stride_filter(x) result(xh)
-    REAL_T, intent(in), dimension(5,5,5) :: x
-    integer i, j, k
-    REAL_T, dimension(3,3,3) :: xh, xs
-    do k = 1, 3
-      do j = 1, 3
-        do i = 1, 3
-          xs(:,:,:) = x(i:i+2,j:j+2,k:k+2)
-          xh(i,j,k) = test_filter(xs)
-    enddo;enddo;enddo
-  end function stride_filter
 
 
   PURE attributes(global) subroutine calc_mut(nx, ny, nz, dx, dy, dz, Q_1, Q_2, Q_3, Q_4, mut, qc2)
@@ -109,29 +126,20 @@ contains
     REAL_T, intent(in), device, contiguous :: Q_1(nx,ny,nz), Q_2(nx,ny,nz), Q_3(nx,ny,nz), Q_4(nx,ny,nz)
     REAL_T, intent(out), device, contiguous :: mut(nx,ny,nz), qc2(nx,ny,nz)
     integer i, j, k
-    REAL_T, dimension(3,3,3) :: u3, v3, w3, u_test, v_test, w_test
-    REAL_T, dimension(5,5,5) :: u5, v5, w5
+    logical interior
+    real(8) dxi, dyi, dzi
+    REAL_T gu(3), gv(3), gw(3), hu(3), hv(3), hw(3), du, dv, dw, q2
     i = (blockIdx%x-1)*blockDim%x + threadIdx%x + 1
     j = (blockIdx%y-1)*blockDim%y + threadIdx%y + 1
     k = (blockIdx%z-1)*blockDim%z + threadIdx%z + 1
     if (i < 2 .or. nx-1 < i .or. j < 2 .or. ny-1 < j .or. k < 2 .or. nz-1 < k) return
-    u3 = Q_2(i-1:i+1,j-1:j+1,k-1:k+1)
-    v3 = Q_3(i-1:i+1,j-1:j+1,k-1:k+1)
-    w3 = Q_4(i-1:i+1,j-1:j+1,k-1:k+1)
-    if (3<=i .and. i<=nx-2 .and. 3<=j .and. j<=ny-2 .and. 3<=k .and. k <=nz-2) then
-      u5 = Q_2(i-2:i+2,j-2:j+2,k-2:k+2)
-      v5 = Q_3(i-2:i+2,j-2:j+2,k-2:k+2)
-      w5 = Q_4(i-2:i+2,j-2:j+2,k-2:k+2)
-      u_test = stride_filter(u5)
-      v_test = stride_filter(v5)
-      w_test = stride_filter(w5)
-    else
-      u_test = u3
-      v_test = v3
-      w_test = w3
-    endif
-    qc2(i,j,k) = 0.5d0 * ((u3(2,2,2) - u_test(2,2,2))**2 + (v3(2,2,2) - v_test(2,2,2))**2 + (w3(2,2,2) - w_test(2,2,2))**2)
-    mut(i,j,k) = Q_1(i,j,k) * SMS(u3,v3,w3,u_test,v_test,w_test,dx(i),dy(j),dz(k),qc2(i,j,k))
+    interior = (3<=i .and. i<=nx-2 .and. 3<=j .and. j<=ny-2 .and. 3<=k .and. k <=nz-2)
+    dxi = dx(i); dyi = dy(j); dzi = dz(k)
+    call grad_and_filter(nx, ny, nz, i, j, k, dxi, dyi, dzi, interior, Q_2, gu, hu, du)
+    call grad_and_filter(nx, ny, nz, i, j, k, dxi, dyi, dzi, interior, Q_3, gv, hv, dv)
+    call grad_and_filter(nx, ny, nz, i, j, k, dxi, dyi, dzi, interior, Q_4, gw, hw, dw)
+    q2 = 0.5d0 * (du**2 + dv**2 + dw**2)
+    qc2(i,j,k) = q2
+    mut(i,j,k) = Q_1(i,j,k) * SMS(gu, gv, gw, hu, hv, hw, dxi, dyi, dzi, q2)
   end subroutine calc_mut
 end module calc_les
-
