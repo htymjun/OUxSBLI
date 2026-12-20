@@ -30,8 +30,9 @@ OUxSBLI ではより厳格なワークフローが必要である。一つの変
 このリポジトリの GitHub Actions ワークフローはちょうど二つである。
 
 - `.github/workflows/deploy-docs.yml` — `stable` への push 時に MkDocs を公開する
-- `.github/workflows/cuda-c-followup-from-perf.yml` — 性能改善の PR が `stable` にマージされたときに
-  CUDA C への引き継ぎ issue を作成する
+- `.github/workflows/cuda-c-followup-from-perf.yml` — マージ済みの性能改善 PR 1 件について
+  CUDA C への引き継ぎ issue を作成する。**手動実行 (`workflow_dispatch`) のときだけ**動き、
+  `stable` へのマージでは起動しない
 
 **ビルド CI、pytest CI、GPU ランナーはいずれも存在しない**。このリポジトリには、
 ソルバのコンパイル、ケースの実行、許容誤差の確認を自動で行う仕組みが一切ない。
@@ -105,11 +106,9 @@ issue や PR に載るビルド結果、数値比較、ベンチマーク値は�
    gh api repos/htymjun/OUxSBLI/milestones --jq '.[] | "\(.number) \(.title) [\(.state)]"'
    ```
 
-4. **引き継ぎ用の自動化を `stable` にマージする。** GitHub は `pull_request_target`
-   ワークフローを PR の *ベース* ブランチから実行する。そのため
-   `cuda-c-followup-from-perf.yml` がフィーチャーブランチにしか存在しない間は何も起きない。
-   `stable` に入るまでは、引き継ぎ issue を CUDA C Performance Carry-over テンプレートを使って
-   手作業で作成する必要がある。
+4. **引き継ぎ issue は手作業で作成する。** `stable` へのマージでは作成されない。
+   CUDA C Performance Carry-over テンプレートを使うか、マージ済みの PR 1 件について
+   `gh workflow run cuda-c-followup-from-perf.yml -f pr_number=<N>` を実行する。
 
 5. **基盤 issue を作成し**、`Porting to CUDA C` に紐付ける。
 
@@ -204,8 +203,11 @@ FMA の縮約、総和の順序、fast-math による変換、数学ライブラ
   `cuda-c-stable` にも取り入れるべきかをプロジェクトとして評価する。
 - この評価は自動的な移植ではない。人間がレビューする CUDA C のフォローアップ issue であり、
   すぐに移植する、先送りする、却下する、のいずれかを決める。
-- `cuda-c-followup-from-perf.yml` は `stable` にマージされた PR を監視し、次のいずれかを
-  検出するとフォローアップ issue を作成する: 性能関連のラベル
+- フォローアップ issue は自動では作成**されない**。2026 年 12 月までは
+  `cuda-c-followup-from-perf.yml` が `stable` へのマージごとに動いていたが、プロジェクトとして
+  これをやめ、現在は手動実行
+  (`gh workflow run cuda-c-followup-from-perf.yml -f pr_number=<N>`) のときだけ動く。
+  実行すると、PR に次のいずれかがあればフォローアップ issue を作成する: 性能関連のラベル
   (`perf`、`performance`、`optimization`)、conventional commit 形式の `perf:` コミット、
   `perf:` で始まる PR タイトル、`perf/*` という head ブランチ。マイルストーン
   `Porting to CUDA C` がオープンであればその issue を紐付け、`cuda-c`、
@@ -213,29 +215,19 @@ FMA の縮約、総和の順序、fast-math による変換、数学ライブラ
 - 性能に関する主張を受け入れる前に、フォローアップ issue で CUDA Fortran ベースラインと
   CUDA C 経路を比較しなければならない。
 
-この自動化の既知の制約は次のとおりである。
+手動ワークフローの既知の制約は次のとおりである。
 
-- 対象は **`stable` にマージされたプルリクエストのみ**である。`stable` への直接 push では
-  フォローアップ issue は作成されない。
-- そもそも `stable` 上に存在しないと動作しない (`pull_request_target` はベースブランチ側の
-  ワークフローを使う)。
+- 対象は **`stable` にマージされたプルリクエストのみ**である。`stable` への直接 push には
+  渡す PR 番号がない。
 - マイルストーンを紐付けるのは、`Porting to CUDA C` に一致する (大文字小文字を区別しない)
   オープンなマイルストーンがある場合のみである。ない場合は実行ログに警告を出し、
   マイルストーンなしで issue を作成する。
 - ラベルが存在しなくても issue の作成は止まらない。ワークフローはラベルなしで再試行して
   警告を出すので、その場合はラベルを手作業で付ける必要がある。
-- **意図的にシグナルを付けない限り、何も検出しない。** `stable` に直近でマージされた
-  12 件のプルリクエストには、4 種類のシグナルがどれも付いていなかった。その中には
-  「Apply SoA and FMA optimization to 2D solver」というタイトルのもの、すなわちまさに
-  この自動化が捉えるべき種類の変更も含まれる。このプロジェクトのブランチ名は話題名
+- 4 種類のシグナルのどれもない PR には何もしない。このプロジェクトのブランチ名は話題名
   (`SoA`、`fused`、`mixed`、`fypp`) であり、タイトルは conventional commit 形式ではなく、
-  PR は通常ラベルなしでマージされる。マージ前に `performance` ラベルを付けることが、
-  引き継ぎの経路を機能させる唯一の習慣である。
-
-シグナルは意図的に操作することを想定している。評価を確実に行わせたいときは
-`performance` ラベルを付ける。評価を省きたいときは、ブランチ名、PR タイトル、コミットの
-接頭辞に `perf` マーカーを含めないようにし、後でそのアイデアが重要だと分かった場合に
-引き継ぎ issue を手作業で作成する。
+  PR は通常ラベルなしでマージされる。そのため、ワークフローを実行する前に PR に
+  `performance` ラベルを付ける。
 
 ### 推奨する初期 issue の依存関係 {#suggested-initial-issue-graph}
 
@@ -243,7 +235,7 @@ FMA の縮約、総和の順序、fast-math による変換、数学ライブラ
 
 | # | issue | 目的 | ブロック対象 |
 |---|---|---|---|
-| 0 | マイルストーンの初期設定 | `cuda-c-stable` を作成し、ラベルを作成し、マイルストーンを確認し、引き継ぎワークフローを `stable` にマージする。 | 他のすべての行 |
+| 0 | マイルストーンの初期設定 | `cuda-c-stable` を作成し、ラベルを作成し、マイルストーンを確認する。 | 他のすべての行 |
 | 1 | 基盤: CUDA C 移植のアーキテクチャ | 移行の境界、ビルドのレイアウト、`cuda-c-stable` のポリシー、相互運用のポリシー、数値的等価性の基準、最初に動かす対象を決める。 | すべての CUDA C 子 issue |
 | 2 | 融合カーネルのベースライン | 翻訳前に融合すべき現行 Fortran カーネルを定め、融合しても結果が保たれることを検証する。 | そのホットパスの CUDA C 翻訳 |
 | 3 | 最小限の CUDA C ビルド経路 | 独立した CUDA C カーネルまたはブリッジをコンパイル・実行できる最小の CMake/NVHPC/NVCC 経路を追加する。 | カーネル翻訳の作業 |

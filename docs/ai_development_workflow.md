@@ -33,7 +33,8 @@ The repository has exactly two GitHub Actions workflows:
 
 - `.github/workflows/deploy-docs.yml` — publishes MkDocs on pushes to `stable`
 - `.github/workflows/cuda-c-followup-from-perf.yml` — opens a CUDA C carry-over
-  issue when a performance PR is merged into `stable`
+  issue for one merged performance PR, **only when run by hand**
+  (`workflow_dispatch`); merging into `stable` no longer triggers it
 
 There is **no build CI, no pytest CI, and no GPU runner**. Nothing in this
 repository compiles the solver, runs a case, or checks a tolerance
@@ -108,11 +109,10 @@ must exist before the workflow can actually run. Do this once, in order.
    gh api repos/htymjun/OUxSBLI/milestones --jq '.[] | "\(.number) \(.title) [\(.state)]"'
    ```
 
-4. **Merge the carry-over automation into `stable`.** GitHub runs a
-   `pull_request_target` workflow from the *base* branch of the PR, so
-   `cuda-c-followup-from-perf.yml` does nothing while it lives only on a feature
-   branch. Until it is on `stable`, carry-over issues must be opened by hand with
-   the CUDA C Performance Carry-over template.
+4. **Carry-over issues are opened by hand.** Merging into `stable` does not
+   create them. Use the CUDA C Performance Carry-over template, or run
+   `gh workflow run cuda-c-followup-from-perf.yml -f pr_number=<N>` for one
+   merged PR.
 
 5. **Open the foundation issue** and attach it to `Porting to CUDA C`.
 
@@ -214,8 +214,11 @@ not invent, widen, or reinterpret a tolerance; that is a
   the project should evaluate whether the idea belongs on `cuda-c-stable`.
 - The evaluation is not an automatic port. It is a human-reviewed CUDA C
   follow-up issue that can decide to port now, defer, or reject.
-- `cuda-c-followup-from-perf.yml` watches PRs merged into `stable` and creates
-  the follow-up issue when it sees any of: a performance-style label
+- Follow-up issues are **not** created automatically. Until December 2026,
+  `cuda-c-followup-from-perf.yml` ran on every merge into `stable`; the project
+  stopped that, and the workflow now runs only by hand
+  (`gh workflow run cuda-c-followup-from-perf.yml -f pr_number=<N>`). When run,
+  it creates the follow-up issue if the PR carries any of: a performance-style label
   (`perf`, `performance`, `optimization`), a conventional `perf:` commit, a
   `perf:` PR title, or a `perf/*` head branch. It attaches the issue to
   `Porting to CUDA C` when that milestone is open, and labels it `cuda-c`,
@@ -223,30 +226,19 @@ not invent, widen, or reinterpret a tolerance; that is a
 - The follow-up issue must compare the CUDA Fortran baseline and CUDA C path
   before any performance claim is accepted.
 
-Known limitations of that automation:
+Known limitations of the manual workflow:
 
-- It only sees **pull requests merged into `stable`**. A direct push to `stable`
-  produces no follow-up issue.
-- It must be present on `stable` to run at all (`pull_request_target` uses the
-  base branch's copy of the workflow).
+- It only accepts **pull requests merged into `stable`**. A direct push to
+  `stable` has no PR number to give it.
 - It attaches a milestone only when an open milestone matches
   `Porting to CUDA C` (compared case-insensitively); otherwise it warns in the
   run log and creates the issue without one.
 - Missing labels do not block issue creation: the workflow retries without
   labels and warns, so the labels must then be applied by hand.
-- **It detects nothing unless a signal is added on purpose.** None of the last
-  twelve pull requests merged into `stable` carried any of the four signals —
-  including one titled "Apply SoA and FMA optimization to 2D solver", which is
-  exactly the kind of change this automation exists to catch. Branch names in
+- It does nothing for a PR without one of the four signals. Branch names in
   this project are topic names (`SoA`, `fused`, `mixed`, `fypp`), titles are not
-  conventional commits, and PRs are usually merged without labels. Adding the
-  `performance` label before merging is the one habit that makes the carry-over
-  path work.
-
-The signals are meant to be steered deliberately. To force an evaluation, add
-the `performance` label. To skip one, keep the branch name, PR title, and commit
-prefixes free of the `perf` markers, and open a carry-over issue by hand later if
-the idea turns out to matter after all.
+  conventional commits, and PRs are usually merged without labels, so add the
+  `performance` label to the PR before running the workflow for it.
 
 ### Suggested initial issue graph
 
@@ -254,7 +246,7 @@ Work the rows roughly in order; each row's blocking relationship is listed.
 
 | # | Issue | Purpose | Blocks |
 |---|---|---|---|
-| 0 | Milestone bootstrap | Create `cuda-c-stable`, create the labels, confirm the milestone, and merge the carry-over workflow into `stable`. | Every other row |
+| 0 | Milestone bootstrap | Create `cuda-c-stable`, create the labels, and confirm the milestone. | Every other row |
 | 1 | Foundation: CUDA C porting architecture | Decide the migration boundary, build layout, `cuda-c-stable` policy, interoperability policy, numerical equivalence standard, and first runnable target. | All CUDA C child issues |
 | 2 | Fused kernel baseline | Define which current Fortran kernels should be fused before translation, and validate that fusion preserves results. | CUDA C translation of that hot path |
 | 3 | Minimal CUDA C build path | Add the smallest CMake/NVHPC/NVCC path that can compile and run an isolated CUDA C kernel or bridge. | Translated kernel work |
